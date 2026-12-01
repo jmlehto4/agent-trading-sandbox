@@ -1,0 +1,37 @@
+{
+  "data": {"synthetic": {"seed": 7, "days": 1}},
+  "funds": {
+    "pool": 100000,
+    "margin_per_contract": 15000,
+    "max_total_contracts": 4,
+    "max_total_daily_loss": 4000,
+    "slippage_ticks": 1,
+    "commission": 2.5
+  },
+  "interaction": false,
+  "mask": true,
+  "reply_timeout": 180,
+  "manager": {
+    "id": "manager",
+    "command": ["{python}", "../agents/claude_agent.py", "medium"],
+    "strategy": "Divide the pool and the limits between the traders. Protect capital first.",
+    "training_cutoff": "2026-06",
+    "env": ["ANTHROPIC_API_KEY"]
+  },
+  "traders": [
+    {
+      "id": "trend",
+      "command": ["{python}", "../agents/claude_agent.py", "medium"],
+      "strategy": "Trade with the day's established direction. Stay flat when there is none.",
+      "training_cutoff": "2026-06",
+      "env": ["ANTHROPIC_API_KEY"]
+    },
+    {
+      "id": "reversal",
+      "command": ["{python}", "../agents/claude_agent.py", "medium"],
+      "strategy": "Trade against unusually large short moves, and take profits quickly.",
+      "training_cutoff": "2026-06",
+      "env": ["ANTHROPIC_API_KEY"]
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "data": {"synthetic": {"seed": 7, "days": 5}},
+  "funds": {
+    "pool": 150000,
+    "margin_per_contract": 15000,
+    "max_total_contracts": 6,
+    "max_total_daily_loss": 6000,
+    "slippage_ticks": 1,
+    "commission": 2.5
+  },
+  "interaction": true,
+  "mask": true,
+  "mask_seed": 1,
+  "manager": {
+    "id": "manager",
+    "command": ["{python}", "../agents/equal_manager.py"],
+    "training_cutoff": "none"
+  },
+  "traders": [
+    {
+      "id": "fast-trend",
+      "command": ["{python}", "../agents/sma_trader.py", "5", "20"],
+      "strategy": "Follow the short-term trend: 5-bar against 20-bar moving average.",
+      "training_cutoff": "none"
+    },
+    {
+      "id": "slow-trend",
+      "command": ["{python}", "../agents/sma_trader.py", "15", "45"],
+      "strategy": "Follow the longer trend: 15-bar against 45-bar moving average.",
+      "training_cutoff": "none"
+    },
+    {
+      "id": "listener",
+      "command": ["{python}", "../agents/note_follower.py"],
+      "strategy": "Trade the side most other traders report. Stay flat without their notes.",
+      "training_cutoff": "none"
+    }
+  ]
+}

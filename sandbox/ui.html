@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent paper-trading viewer</title>
+<link rel="icon" href="data:,">
+<style nonce="__NONCE__">
+:root {
+  color-scheme: light;
+  --page: #f3f3f3; --surface: #ffffff; --text: #191919; --muted: #666666; --grid: #e4e4e4;
+  --s0: #257de0; --s1: #f47230; --s2: #00b894; --s3: #f2a600; --sx: #8a8a8a; --price: #6b6b6b;
+  --good: #0aac23; --warn: #fbb315; --crit: #dc3c3d;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0f0f0f; --surface: #191919; --text: #efefef; --muted: #9c9c9c; --grid: #2f2f2f;
+    --s0: #338ced; --s1: #e76624; --s2: #00a888; --s3: #d28e05; --price: #a8a8a8;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
+main { max-width: 1280px; margin: 0 auto; padding: 16px; display: grid; gap: 12px; }
+main > *, .tiles > *, .cards > *, .columns > * { min-width: 0; }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 14px; margin: 0 0 8px; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.panel { background: var(--surface); border-radius: 8px; padding: 14px; }
+.tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.tile b { display: block; font-size: 24px; font-weight: 600; }
+.cards { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+.card h2 { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; }
+dt { color: var(--muted); }
+dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; display: inline-block; }
+.s0 { --c: var(--s0); } .s1 { --c: var(--s1); } .s2 { --c: var(--s2); } .s3 { --c: var(--s3); } .sx { --c: var(--sx); }
+.swatch { background: var(--c); }
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: var(--muted); }
+.dot.good { background: var(--good); } .dot.warn { background: var(--warn); } .dot.crit { background: var(--crit); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 6px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.chart { position: relative; }
+svg { display: block; width: 100%; overflow: visible; touch-action: pan-y; }
+svg text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+svg .grid { stroke: var(--grid); stroke-width: 1; }
+svg .zero { stroke: var(--muted); stroke-width: 1; }
+svg .line { fill: none; stroke: var(--c); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+svg .line.price { stroke: var(--price); }
+svg .marker { fill: var(--c); stroke: var(--surface); stroke-width: 2; paint-order: stroke; }
+svg .cross { stroke: var(--muted); stroke-width: 1; }
+.tip { position: absolute; top: 0; pointer-events: none; background: var(--surface); border: 1px solid var(--grid);
+  border-radius: 6px; padding: 6px 8px; font-size: 12px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
+  max-width: 240px; display: none; }
+.tip div { display: flex; align-items: center; gap: 6px; }
+.columns { display: grid; gap: 12px; grid-template-columns: 3fr 2fr; }
+@media (max-width: 800px) { .columns { grid-template-columns: 1fr; } main { padding: 8px; } }
+.controls { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+button, select { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--grid);
+  border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+button[aria-pressed="true"] { border-color: var(--text); font-weight: 600; }
+:focus-visible { outline: 2px solid var(--s0); outline-offset: 2px; }
+.log { height: 440px; overflow-y: auto; list-style: none; margin: 0; padding: 0; }
+.log li { padding: 6px 0; border-top: 1px solid var(--grid); overflow-wrap: anywhere; }
+.log .who { display: flex; align-items: baseline; gap: 6px; }
+.log .who > span:last-child { flex: 1; min-width: 0; }
+.log .who > .muted { white-space: nowrap; }
+.log .note { font-weight: 600; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; margin: 4px 0 0; max-height: 260px; overflow: auto; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 3px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+summary { cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <div class="head">
+    <h1>Agent paper-trading viewer</h1>
+    <span role="status"><span class="dot" id="dot"></span><span id="status">Waiting for the run to start</span></span>
+    <span class="muted" id="meta"></span>
+  </div>
+  <p class="muted" id="disclaimer">Hypothetical paper simulation. Educational use only.</p>
+  <div class="tiles">
+    <div class="panel tile"><span class="muted">Net result, all traders</span><b id="net">–</b></div>
+    <div class="panel tile"><span class="muted">Pool (start + realised)</span><b id="pool">–</b></div>
+    <div class="panel tile"><span class="muted">Max drawdown</span><b id="drawdown">–</b></div>
+    <div class="panel tile"><span class="muted">Fills</span><b id="fillCount">0</b></div>
+  </div>
+  <div class="cards" id="cards"></div>
+  <section class="panel">
+    <h2>Price, last 120 one-minute closes, with fills</h2>
+    <div class="legend" id="priceLegend"></div>
+    <div class="chart" id="priceChart"></div>
+  </section>
+  <section class="panel">
+    <h2>Net result per trader (hypothetical, open positions marked at the last close)</h2>
+    <div class="legend" id="resultLegend"></div>
+    <div class="chart" id="resultChart"></div>
+    <details><summary class="muted">Show as table (last 30 steps)</summary><div class="scroll" id="table"></div></details>
+  </section>
+  <div class="columns">
+    <section class="panel">
+      <h2>Conversations</h2>
+      <div class="controls">
+        <button type="button" data-view="talk" aria-pressed="true">Notes and replies</button>
+        <button type="button" data-view="note" aria-pressed="false">Notes only</button>
+        <button type="button" data-view="raw" aria-pressed="false">Every message</button>
+        <select id="agentFilter" aria-label="Show one agent"><option value="">All agents</option></select>
+      </div>
+      <ul class="log" id="feed" tabindex="0" aria-label="Conversation, newest at the bottom"></ul>
+    </section>
+    <section class="panel">
+      <h2>Gatekeeper actions, newest first</h2>
+      <ul class="log" id="actions" tabindex="0" aria-label="Fills, allocations and limit actions"></ul>
+    </section>
+  </div>
+</main>
+<script nonce="__NONCE__">
+"use strict";
+// Everything from the log is untrusted agent output: it is only ever inserted with textContent.
+const $ = id => document.getElementById(id);
+const token = new URLSearchParams(location.search).get("token") || "";
+const SVG = "http://www.w3.org/2000/svg";
+const FEED_SHOWN = 200;
+const state = { run: null, bars: [], fills: [], marks: [], fillCount: 0, feed: [], ended: false };
+let view = "talk", agent = "", offset = 0;
+
+const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+const signed = v => (v > 0 ? "+" : "") + money.format(v);
+const slot = id => { const i = state.run ? state.run.traders.indexOf(id) : -1; return i >= 0 && i < 4 ? "s" + i : "sx"; };
+const position = p => p > 0 ? "Long " + p : p < 0 ? "Short " + -p : "Flat";
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function svg(tag, attributes, text) {
+  const node = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attributes)) node.setAttribute(k, v);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+// ---------------------------------------------------------------- events
+
+// An agent's reply may hold anything, so turning part of it into text must never throw.
+function show(value) {
+  if (value === undefined || value === null || typeof value === "string") return value;
+  try { return JSON.stringify(value).slice(0, 2000); } catch (error) { return "(unreadable)"; }
+}
+
+function summariseReply(m) {
+  if (m.ready !== undefined) return "ready";
+  if (m.target_position !== undefined) return "target " + show(m.target_position);
+  if (m.allocations !== undefined) return "allocations";
+  return "reply";
+}
+
+function summarise(m) {
+  if (m.type === "init") return "init: role " + m.role + ", rules and instructions";
+  if (m.type === "tick") return "tick: day " + m.day + " " + m.time + ", " + m.bars.length + " new bars, " +
+    position(m.position).toLowerCase() + (m.notes && m.notes.length ? ", " + m.notes.length + " note(s)" : "");
+  if (m.type === "allocate") return "allocate: day " + m.day + ", pool " + money.format(m.pool);
+  return m.type;
+}
+
+function say(event, who, kind, text, extra) {
+  state.feed.push({ seq: event.seq, local: event.local, who, kind, text, ...extra });
+}
+
+function act(event, who, text) {
+  const item = el("li");
+  const line = el("div", "who");
+  if (who) line.append(el("span", "swatch " + slot(who)));
+  line.append(el("span", "muted", event.local.slice(5)), el("span", "", (who ? who + ": " : "") + text));
+  item.append(line);
+  $("actions").prepend(item);
+  while ($("actions").children.length > FEED_SHOWN) $("actions").lastChild.remove();
+}
+
+function apply(e) {
+  if (e.type === "run_start") {
+    state.run = e;
+    $("disclaimer").textContent = e.disclaimer;
+    for (const id of [e.manager, ...e.traders]) {
+      const option = el("option", "", id);
+      option.value = id;
+      $("agentFilter").append(option);
+    }
+    return;
+  }
+  state.local = e.local;
+  if (e.type === "bar") {
+    state.bars.push({ time: e.time, close: e.close });
+    if (state.bars.length > 600) state.bars.splice(0, state.bars.length - 600);
+  } else if (e.type === "mark") {
+    state.marks.push({ ...e, price: state.bars.length ? state.bars[state.bars.length - 1].close : null });
+  } else if (e.type === "send") {
+    say(e, e.agent, "raw", "gatekeeper → " + e.agent + " · " + summarise(e.message), { detail: e.message });
+  } else if (e.type === "recv") {
+    const m = e.message, header = e.agent + " → gatekeeper · " + summariseReply(m);
+    say(e, e.agent, "raw", header, { detail: m });
+    if (m.target_position !== undefined) {
+      say(e, e.agent, "reply", e.agent + " · target " + show(m.target_position), { body: show(m.reasoning) });
+    } else if (m.allocations !== undefined) {
+      say(e, e.agent, "reply", e.agent + " · proposed allocation",
+        { body: show(m.reasoning), detail: m.allocations });
+    }
+  } else if (e.type === "note") {
+    say(e, e.trader, "note", e.trader + " → other traders (delivered next step)", { body: e.text });
+  } else if (e.type === "note_dropped") {
+    say(e, e.trader, "note", e.trader + " · note NOT delivered", { body: e.text });
+    act(e, e.trader, "note not delivered");
+  } else if (e.type === "fill") {
+    state.fills.push(e);
+    if (state.fills.length > 500) state.fills.shift();
+    state.fillCount++;
+    act(e, e.trader, e.side + " " + e.quantity + " at " + e.price + " (" + e.reason.replaceAll("_", " ") +
+      "), result " + signed(e.pnl) + ", now " + position(e.position).toLowerCase());
+  } else if (e.type === "rejected") {
+    act(e, e.trader, "target " + e.target + " rejected: " + e.reason);
+  } else if (e.type === "expired") {
+    act(e, e.trader, "order for target " + e.target + " expired");
+  } else if (e.type === "halt") {
+    act(e, e.trader, "⚠ daily loss limit passed at " + signed(e.day_pnl) + ", halted for the day");
+  } else if (e.type === "disabled") {
+    act(e, "", "✕ " + e.agent + " disabled: " + e.reason);
+  } else if (e.type === "allocation") {
+    const parts = Object.entries(e.allocations).map(([id, a]) =>
+      id + " " + money.format(a.capital) + " / " + a.max_contracts + " contracts / " +
+      money.format(a.max_daily_loss) + " daily loss");
+    act(e, "", "allocation (" + e.source.replaceAll("_", " ") + "): " + parts.join("; "));
+  } else if (e.type === "allocation_rejected") {
+    act(e, "", "manager allocation rejected: " + e.reason);
+  } else if (e.type === "run_end") {
+    state.ended = true;
+  }
+}
+
+// ---------------------------------------------------------------- conversation
+
+const wanted = item => (!agent || item.who === agent) &&
+  (view === "talk" ? item.kind !== "raw" : item.kind === view);
+
+function feedNode(item) {
+  const node = el("li");
+  const line = el("div", "who");
+  line.append(el("span", "swatch " + slot(item.who)), el("span", "muted", item.local.slice(5)),
+    el("span", "", item.text));
+  node.append(line);
+  if (item.body) node.append(el("div", item.kind === "note" ? "note" : "muted", item.body));
+  if (item.detail) {
+    const details = el("details");
+    details.append(el("summary", "muted", "message"));
+    details.addEventListener("toggle", () => {
+      if (details.open && details.children.length === 1) {
+        let text;
+        try { text = JSON.stringify(item.detail, null, 1); } catch (error) { text = "(unreadable)"; }
+        details.append(el("pre", "", text));
+      }
+    });
+    node.append(details);
+  }
+  return node;
+}
+
+function showFeed(items, reset) {
+  const feed = $("feed");
+  const follow = reset || feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;
+  if (reset) feed.replaceChildren();
+  feed.append(...items.filter(wanted).slice(-FEED_SHOWN).map(feedNode));
+  // While someone is scrolled up reading, keep more history so the text is not pulled away.
+  while (feed.children.length > (follow ? FEED_SHOWN : 5 * FEED_SHOWN)) feed.firstChild.remove();
+  if (follow) feed.scrollTop = feed.scrollHeight;
+}
+
+// ---------------------------------------------------------------- charts
+
+function ticks(low, high) {
+  const raw = (high - low) / 4 || 1, base = 10 ** Math.floor(Math.log10(raw));
+  const step = base * [1, 2, 2.5, 5, 10].find(m => m * base >= raw);
+  const out = [];
+  for (let v = Math.floor(low / step) * step; v < high + step - 1e-9; v += step) out.push(+v.toFixed(8));
+  return out;
+}
+
+const charts = {};
+function lineChart(id, options) {
+  const box = $(id);
+  let chart = charts[id];
+  if (!chart) {
+    chart = charts[id] = { tip: el("div", "tip"), hover: null };
+    chart.show = index => { chart.hover = index; lineChart(id, chart.options); };
+  }
+  chart.options = options;
+  const { labels, series, markers = [], format, zero, describe } = options;
+  const count = labels.length;
+  if (!count) { box.replaceChildren(el("p", "muted", "No data yet.")); return; }
+  const width = Math.max(box.clientWidth, 260), height = width < 500 ? 200 : 260;
+  const endLabels = options.endLabels && width >= 560 && series.length <= 4;
+  const left = 62, right = endLabels ? 100 : 12, top = 8, bottom = 24;
+  const values = series.flatMap(s => s.values).concat(markers.map(m => m.value), zero ? [0] : []);
+  const yTicks = ticks(Math.min(...values), Math.max(...values));
+  const low = yTicks[0], high = yTicks[yTicks.length - 1] === low ? low + 1 : yTicks[yTicks.length - 1];
+  const x = i => left + (count === 1 ? 0.5 : i / (count - 1)) * (width - left - right);
+  const y = v => top + (1 - (v - low) / (high - low)) * (height - top - bottom);
+  const focused = document.activeElement && document.activeElement.parentNode === box;
+  const root = svg("svg", { viewBox: `0 0 ${width} ${height}`, height, role: "img", tabindex: 0,
+    "aria-label": describe + ". Use left and right arrow keys to read values." });
+  for (const v of yTicks) {
+    root.append(svg("line", { class: zero && v === 0 ? "zero" : "grid", x1: left, x2: width - right, y1: y(v), y2: y(v) }),
+      svg("text", { x: left - 6, y: y(v) + 4, "text-anchor": "end" }, format(v)));
+  }
+  const xCount = Math.min(count, width < 500 ? 3 : 5);
+  for (let k = 0; k < xCount; k++) {
+    const i = xCount === 1 ? 0 : Math.round(k * (count - 1) / (xCount - 1));
+    const anchor = xCount === 1 ? "middle" : k === 0 ? "start" : k === xCount - 1 ? "end" : "middle";
+    root.append(svg("text", { x: x(i), y: height - 6, "text-anchor": anchor }, labels[i].slice(5)));
+  }
+  for (const s of series) {
+    const d = s.values.map((v, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1)).join("");
+    root.append(svg("path", { class: "line " + s.className, d }));
+    if (count === 1) root.append(svg("circle", { class: "marker " + s.className, cx: x(0), cy: y(s.values[0]), r: 4 }));
+  }
+  for (const m of markers) {
+    const cx = x(m.index), cy = y(m.value), up = m.up ? -1 : 1;
+    const shape = svg("path", { class: "marker " + m.className,
+      d: `M${cx} ${cy + up * 6}L${cx + 6} ${cy - up * 5}L${cx - 6} ${cy - up * 5}Z` });
+    shape.append(svg("title", {}, m.title));
+    root.append(shape);
+  }
+  if (endLabels) {
+    let last = -Infinity;
+    for (const s of [...series].sort((a, b) => y(a.values[count - 1]) - y(b.values[count - 1]))) {
+      last = Math.max(y(s.values[count - 1]) + 4, last + 13);
+      const name = s.name.length > 14 ? s.name.slice(0, 13) + "…" : s.name;
+      root.append(svg("circle", { class: "marker " + s.className, cx: width - right + 8, cy: last - 4, r: 4 }),
+        svg("text", { x: width - right + 16, y: last }, name));
+    }
+  }
+  const tip = chart.tip;
+  tip.style.display = "none";
+  if (chart.hover !== null) {
+    const i = Math.min(chart.hover, count - 1);
+    root.append(svg("line", { class: "cross", x1: x(i), x2: x(i), y1: top, y2: height - bottom }));
+    tip.replaceChildren(el("div", "muted", labels[i]));
+    for (const s of series) {
+      const row = el("div");
+      row.append(el("span", "swatch " + s.className), el("span", "", s.name + " " + format(s.values[i])));
+      tip.append(row);
+    }
+    for (const m of markers) if (m.index === i) tip.append(el("div", "", m.title));
+    tip.style.display = "block";
+    tip.style.left = x(i) > width / 2 ? "auto" : x(i) + 12 + "px";
+    tip.style.right = x(i) > width / 2 ? width - x(i) + 12 + "px" : "auto";
+  }
+  const move = event => {
+    const px = (event.clientX - root.getBoundingClientRect().left) * width / root.getBoundingClientRect().width;
+    const i = Math.round((px - left) / (width - left - right) * (count - 1));
+    const next = Math.max(0, Math.min(count - 1, i));
+    if (next !== chart.hover) chart.show(next);
+  };
+  root.addEventListener("pointermove", move);
+  root.addEventListener("pointerdown", move);
+  root.addEventListener("keydown", event => {
+    if (event.key === "Escape") return chart.show(null);
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const from = chart.hover === null ? count - 1 : chart.hover;
+    chart.show(Math.max(0, Math.min(count - 1, from + (event.key === "ArrowLeft" ? -1 : 1))));
+  });
+  box.onpointerleave = () => chart.show(null);
+  box.replaceChildren(root, tip);
+  if (focused) root.focus({ preventScroll: true });
+}
+
+function legend(id, entries) {
+  $(id).replaceChildren(...entries.map(([className, text]) => {
+    const item = el("span");
+    if (className) item.append(el("span", "swatch " + className));
+    item.append(el("span", "", text));
+    return item;
+  }));
+}
+
+function drawCharts() {
+  if (!state.run) return;
+  const bars = state.bars.slice(-120);
+  const markers = [];
+  for (const f of state.fills) {
+    if (!bars.length || f.local < bars[0].time) continue;
+    let index = bars.length - 1;
+    while (index > 0 && bars[index].time > f.local) index--;
+    markers.push({ index, value: f.price, up: f.side === "buy", className: slot(f.trader),
+      title: `${f.trader} ${f.side} ${f.quantity} at ${f.price}` });
+  }
+  const traders = state.run.traders.map(id => [slot(id), id]);
+  legend("priceLegend", [...traders, ["", "▲ buy  ▼ sell (fill price includes slippage)"]]);
+  lineChart("priceChart", { labels: bars.map(b => b.time), describe: state.run.symbol + " one-minute closes",
+    series: [{ name: state.run.symbol, className: "price", values: bars.map(b => b.close) }], markers,
+    format: v => v.toLocaleString("en-US", { maximumFractionDigits: 6 }) });
+  legend("resultLegend", traders);
+  lineChart("resultChart", { labels: state.marks.map(m => m.local), zero: true, endLabels: true,
+    describe: "Net result per trader over time",
+    series: state.run.traders.map(id => ({ name: id, className: slot(id),
+      values: state.marks.map(m => m.traders[id].net) })), format: v => money.format(v) });
+}
+
+// ---------------------------------------------------------------- page
+
+function render() {
+  const run = state.run;
+  if (!run) return;
+  const mark = state.marks[state.marks.length - 1];
+  $("dot").className = "dot " + (state.ended ? "" : "good");
+  $("status").textContent = state.ended ? "Run finished" : "Running";
+  $("meta").textContent = [run.symbol + (run.synthetic ? " (generated prices)" : ""),
+    mark ? "day " + mark.day + " of " + run.days : run.days + " days", (state.local || "") + " " + run.timezone,
+    "trader notes " + (run.interaction ? "on" : "off"), run.masked ? "agent messages show masked prices (+" + run.price_offset + ")" : "no masking",
+    "awareness check: " + run.awareness.result].join(" · ");
+  $("fillCount").textContent = state.fillCount;
+  if (!mark) return;
+  $("net").textContent = signed(mark.net);
+  $("pool").textContent = money.format(mark.pool);
+  $("drawdown").textContent = money.format(mark.max_drawdown);
+  $("cards").replaceChildren(...run.traders.map(id => {
+    const t = mark.traders[id], card = el("section", "panel card");
+    const title = el("h2");
+    title.append(el("span", "swatch " + slot(id)), el("span", "", id));
+    const status = el("p");
+    status.append(el("span", "dot " + (t.disabled ? "crit" : t.halted ? "warn" : "good")),
+      el("span", "", t.disabled ? "✕ Disabled: " + t.disabled : t.halted ? "⚠ Halted for the day" : "Active"));
+    const list = el("dl");
+    for (const [name, value] of [["Position", position(t.position)], ["Entry price", t.entry ?? "–"],
+      ["Result today", signed(t.day_pnl)], ["Result, run", signed(t.net)], ["Capital", money.format(t.capital)],
+      ["Max contracts", t.max_contracts], ["Daily loss limit", money.format(t.max_daily_loss)],
+      ["Fills", t.fills]]) list.append(el("dt", "", name), el("dd", "", String(value)));
+    card.append(title, status, list);
+    return card;
+  }));
+  drawCharts();
+  const table = el("table"), head = el("tr");
+  head.append(...["Time", run.symbol + " close", ...run.traders].map(h => el("th", "", h)));
+  table.append(head, ...state.marks.slice(-30).reverse().map(m => {
+    const row = el("tr");
+    row.append(...[m.local, m.price, ...run.traders.map(id => signed(m.traders[id].net))]
+      .map(v => el("td", "", String(v))));
+    return row;
+  }));
+  $("table").replaceChildren(table);
+}
+
+async function poll() {
+  let wait = 1000;
+  try {
+    const response = await fetch(`/events?token=${encodeURIComponent(token)}&offset=${offset}`);
+    if (!response.ok) throw new Error(response.status);
+    const data = await response.json();
+    if (data.lines.length) {
+      const before = state.feed.length;
+      for (const line of data.lines) {
+        try { apply(JSON.parse(line)); } catch (error) { console.error("skipped an event", error); }
+      }
+      showFeed(state.feed.slice(before), false);
+      if (state.feed.length > 4000) state.feed.splice(0, state.feed.length - 3000);
+      render();
+      wait = data.offset - offset > 1e6 ? 0 : 1000;
+      offset = data.offset;
+    }
+  } catch (error) {
+    $("dot").className = "dot crit";
+    $("status").textContent = "✕ Viewer cannot reach the program (closed?)";
+  }
+  setTimeout(poll, wait);
+}
+
+for (const button of document.querySelectorAll("[data-view]")) {
+  button.addEventListener("click", () => {
+    view = button.dataset.view;
+    for (const other of document.querySelectorAll("[data-view]")) {
+      other.setAttribute("aria-pressed", String(other === button));
+    }
+    showFeed(state.feed, true);
+  });
+}
+$("agentFilter").addEventListener("change", event => { agent = event.target.value; showFeed(state.feed, true); });
+addEventListener("resize", drawCharts);
+// A resize re-wraps the feed without scrolling it, so remember whether it was at the newest message.
+let atBottom = true;
+$("feed").addEventListener("scroll", () => {
+  const feed = $("feed");
+  atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;
+});
+addEventListener("resize", () => { if (atBottom) $("feed").scrollTop = $("feed").scrollHeight; });
+poll();
+</script>
+</body>
+</html>

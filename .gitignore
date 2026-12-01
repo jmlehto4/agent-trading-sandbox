@@ -1,0 +1,18 @@
+# working notes
+docs/designs/
+
+# run logs, caches, local tool output
+runs/
+__pycache__/
+*.pyc
+.playwright-mcp/
+.venv/
+.env
+.DS_Store
+
+# market data is never committed; events.jsonl holds every price bar of a run
+*.csv
+*.dbn
+*.zst
+data/
+events.jsonl
